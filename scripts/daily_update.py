@@ -1,6 +1,6 @@
 """Daily data job run by .github/workflows/daily-update.yml.
 
-Steps (one per scheduled run):
+Steps (one per time slot, local time):
   prices  - append the latest daily closes for the watchlist to data/daily_closes.csv
   report  - write a markdown summary of recent price moves to reports/
   log     - append a status line to logs/activity.log
@@ -8,13 +8,16 @@ Steps (one per scheduled run):
 Each step always leaves a change behind (at minimum a log line), so every
 run produces one commit.
 
-Usage: python scripts/daily_update.py {prices|report|log}
+Usage: python scripts/daily_update.py {prices|report|log|pending}
+
+"pending" prints the steps whose time slot has passed today but which have
+not run yet today, so a run after the Mac wakes from sleep catches up.
 """
 
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
@@ -27,14 +30,19 @@ LOG = ROOT / "logs" / "activity.log"
 COLUMNS = ["date", "ticker", "close", "currency"]
 
 
+# Hour (local time) from which each step is due.
+SLOTS = {"prices": 9, "report": 15, "log": 21}
+LOG_KEYS = {"prices": "prices:", "report": "report:", "log": "status:"}
+
+
 def now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now().astimezone()
 
 
 def log(message: str) -> None:
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with LOG.open("a") as fh:
-        fh.write(f"{now():%Y-%m-%d %H:%M} UTC  {message}\n")
+        fh.write(f"{now():%Y-%m-%d %H:%M %Z}  {message}\n")
 
 
 def watchlist() -> list[str]:
@@ -81,7 +89,7 @@ def step_prices() -> None:
 def step_report() -> None:
     df = load_closes()
     stamp = now()
-    lines = [f"# Daily market report - {stamp:%Y-%m-%d}", "", f"_Generated {stamp:%Y-%m-%d %H:%M} UTC_", ""]
+    lines = [f"# Daily market report - {stamp:%Y-%m-%d}", "", f"_Generated {stamp:%Y-%m-%d %H:%M %Z}_", ""]
     if df.empty:
         lines.append("No price data collected yet.")
     else:
@@ -113,9 +121,22 @@ def step_log() -> None:
     print(msg)
 
 
+def pending() -> list[str]:
+    today = f"{now():%Y-%m-%d}"
+    done_lines = [ln for ln in LOG.read_text().splitlines() if ln.startswith(today)] if LOG.exists() else []
+    return [
+        step
+        for step, hour in SLOTS.items()
+        if now().hour >= hour and not any(LOG_KEYS[step] in ln for ln in done_lines)
+    ]
+
+
 STEPS = {"prices": step_prices, "report": step_report, "log": step_log}
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in STEPS:
-        sys.exit(f"usage: {sys.argv[0]} {{{'|'.join(STEPS)}}}")
-    STEPS[sys.argv[1]]()
+    if len(sys.argv) != 2 or sys.argv[1] not in (*STEPS, "pending"):
+        sys.exit(f"usage: {sys.argv[0]} {{{'|'.join(STEPS)}|pending}}")
+    if sys.argv[1] == "pending":
+        print(" ".join(pending()))
+    else:
+        STEPS[sys.argv[1]]()
