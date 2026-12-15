@@ -20,7 +20,6 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 WATCHLIST = ROOT / "scripts" / "watchlist.txt"
@@ -50,13 +49,16 @@ def watchlist() -> list[str]:
     return [ln.strip().upper() for ln in lines if ln.strip() and not ln.startswith("#")]
 
 
-def load_closes() -> pd.DataFrame:
+def load_closes() -> "pd.DataFrame":
+    import pandas as pd
+
     if CLOSES.exists():
         return pd.read_csv(CLOSES, dtype={"date": str, "ticker": str})
     return pd.DataFrame(columns=COLUMNS)
 
 
 def step_prices() -> None:
+    import pandas as pd
     import yfinance as yf
 
     rows, failed = [], []

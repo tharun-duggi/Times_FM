@@ -2,6 +2,8 @@
 # Runs the daily data steps and pushes one commit per step to GitHub.
 # Started by launchd (~/Library/LaunchAgents/com.tharun.timesfm-daily.plist)
 # at 09:00, 15:00 and 21:00, on login, and after the Mac wakes if a run was missed.
+# The GitHub Actions workflow (.github/workflows/daily-update.yml) does the same
+# job in the cloud when the Mac is off; whichever runs first does each step.
 #
 # Works in its own clone (~/.timesfm-daily) so it never touches your working copy.
 # Usage: daily_commit.sh            -> run whatever is due today
@@ -22,7 +24,13 @@ main() {
   git config user.name "tharunduggi"
   git config user.email "duggitharun909@gmail.com"
   git checkout -q tharun
-  git pull -q --rebase origin tharun || { git rebase --abort 2>/dev/null; echo "pull failed (offline?), continuing"; }
+  # This clone is automation-only: always start from GitHub's latest state, so a
+  # step the cloud workflow already did today is seen as done and skipped.
+  if git fetch -q origin; then
+    git reset -q --hard origin/tharun
+  else
+    echo "fetch failed (offline?), continuing with local state"
+  fi
 
   local steps="${1:-$("$PY" scripts/daily_update.py pending)}"
   [ -z "$steps" ] && echo "nothing due"
@@ -41,7 +49,13 @@ main() {
 
   # Push anything not yet on GitHub (including commits from a run that was offline).
   if [ -n "$(git log origin/tharun..tharun --oneline 2>/dev/null)" ]; then
-    git push -q origin tharun && echo "pushed tharun"
+    if ! git push -q origin tharun; then
+      # Cloud run pushed first; drop ours; the next run recomputes what is due.
+      echo "push rejected; resetting to GitHub state"
+      git fetch -q origin && git reset -q --hard origin/tharun
+      return 0
+    fi
+    echo "pushed tharun"
     # The contribution graph counts the default branch (main), so mirror there.
     git push -q origin tharun:main && echo "pushed main" || echo "main has diverged from tharun; not pushed"
   fi

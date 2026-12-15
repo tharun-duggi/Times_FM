@@ -1,0 +1,83 @@
+name: Daily update
+
+# Cloud backup for the Mac's launchd job, so commits happen even when the Mac is off.
+# GitHub can start scheduled runs late or drop some, so this checks every hour
+# from 08:45 to 23:45 IST and does whichever of today's steps are due and not
+# done yet (09:00 prices, 15:00 report, 21:00 status log). Runs with nothing
+# due exit in seconds without committing.
+on:
+  schedule:
+    - cron: "15 3-18 * * *"   # UTC = 08:45-23:45 IST, hourly
+  workflow_dispatch:
+    inputs:
+      step:
+        description: "Step to force (leave 'due' to run whatever is due)"
+        type: choice
+        options: [due, prices, report, log]
+        default: due
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+env:
+  TZ: Asia/Kolkata
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: tharun
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Work out what is due
+        id: due
+        env:
+          MANUAL_STEP: ${{ inputs.step }}
+        run: |
+          if [ -n "$MANUAL_STEP" ] && [ "$MANUAL_STEP" != "due" ]; then
+            steps="$MANUAL_STEP"
+          else
+            steps="$(python scripts/daily_update.py pending)"
+          fi
+          echo "Due: ${steps:-nothing}"
+          echo "steps=$steps" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        if: steps.due.outputs.steps != ''
+        run: pip install yfinance==1.8.0 pandas==3.0.6
+
+      - name: Run steps, commit and push
+        if: steps.due.outputs.steps != ''
+        env:
+          STEPS: ${{ steps.due.outputs.steps }}
+        run: |
+          # Commits must use an email on the GitHub account to count as contributions.
+          git config user.name "tharunduggi"
+          git config user.email "duggitharun909@gmail.com"
+
+          for s in $STEPS; do
+            python scripts/daily_update.py "$s"
+            case "$s" in
+              prices) msg="Update daily closing prices" ;;
+              report) msg="Add daily market report" ;;
+              log)    msg="Log daily data status" ;;
+            esac
+            git add data reports logs
+            git diff --cached --quiet || git commit -m "$msg ($(date +%Y-%m-%d))"
+          done
+
+          # If the Mac pushed in the meantime, fail cleanly; the next hourly run retries.
+          git push origin HEAD:tharun
+          # The contribution graph counts the default branch (main), so mirror there.
+          git push origin HEAD:main || echo "::warning::main has diverged from tharun; skipped pushing to main"
