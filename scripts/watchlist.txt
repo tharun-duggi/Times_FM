@@ -1,0 +1,7 @@
+# One ticker per line. Edit freely; lines starting with # are ignored.
+AAPL
+MSFT
+GOOGL
+RELIANCE.NS
+TCS.NS
+INFY.NS
