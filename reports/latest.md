@@ -1,6 +1,6 @@
-# Daily market report - 2026-12-26
+# Daily market report - 2026-12-27
 
-_Generated 2026-12-26 15:24 IST_
+_Generated 2026-12-27 15:44 IST_
 
 | Ticker | Last date | Close | 1-day change | 5-day change |
 |---|---|---:|---:|---:|
